@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Secrets and runtime data (never commit keys or user databases)
+.env
+*.pem
+*.key
+*.db
+data/*
+!data/keys/
+data/keys/*
+!data/keys/.gitkeep
