@@ -82,8 +82,8 @@ For an integrity module these attacks are directly relevant: an attacker who can
 files with the same MD5 digest can get one approved and then deliver the other. No practical
 collision, second-preimage or preimage attack is known against full SHA-256; published
 collision attacks only reach reduced-round versions (31 of its 64 steps). SHA-256 is also
-what TLS, code signing and X.509 certificates use today, and it is available in Python's
-standard library, so it adds no extra dependency.
+what TLS, code signing and X.509 certificates use today. We take it from `pycryptodome`
+(`Crypto.Hash.SHA256`), the same library the AES and RSA modules use.
 
 ## 4. Testing
 

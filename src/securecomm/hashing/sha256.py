@@ -4,9 +4,10 @@ Convention for this module: every function takes bytes and returns bytes.
 Call ``.hex()`` on a result when it needs to be shown to a user or written to a log.
 """
 
-import hashlib
 import hmac
 from pathlib import Path
+
+from Crypto.Hash import SHA256
 
 DIGEST_SIZE = 32
 """Length of a SHA-256 digest in bytes (256 bits)."""
@@ -17,7 +18,7 @@ CHUNK_SIZE = 64 * 1024
 
 def sha256(data: bytes) -> bytes:
     """Return the 32-byte SHA-256 digest of data."""
-    return hashlib.sha256(data).digest()
+    return SHA256.new(data).digest()
 
 
 def hash_file(path: str | Path, chunk_size: int = CHUNK_SIZE) -> bytes:
@@ -29,7 +30,7 @@ def hash_file(path: str | Path, chunk_size: int = CHUNK_SIZE) -> bytes:
     if chunk_size <= 0:
         raise ValueError("chunk_size must be a positive number of bytes")
 
-    hasher = hashlib.sha256()
+    hasher = SHA256.new()
     with open(path, "rb") as file:
         while chunk := file.read(chunk_size):
             hasher.update(chunk)
