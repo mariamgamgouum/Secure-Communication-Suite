@@ -1,0 +1,30 @@
+"""Key generation and password-based key derivation."""
+
+SCRYPT_N = 2**17
+"""scrypt CPU/memory cost (about 128 MiB and 0.3 s per derivation). OWASP's recommended minimum."""
+
+SCRYPT_R = 8
+SCRYPT_P = 1
+SALT_SIZE = 16
+DERIVED_KEY_SIZE = 32
+
+
+def generate_aes_key(bits: int = 256) -> bytes:
+    """Return a random AES key of 128, 192 or 256 bits."""
+    raise NotImplementedError
+
+
+def generate_rsa_keypair(bits: int = 2048) -> tuple[bytes, bytes]:
+    """Return (private_key_pem, public_key_pem) for a new RSA key pair."""
+    raise NotImplementedError
+
+
+def derive_key(
+    password: str | bytes, salt: bytes | None = None, *, n: int = SCRYPT_N
+) -> tuple[bytes, bytes]:
+    """Derive a 32-byte key from a password with scrypt and return (key, salt).
+
+    A random 16-byte salt is generated when salt is None. Pass the same salt
+    back in to derive the same key again.
+    """
+    raise NotImplementedError
