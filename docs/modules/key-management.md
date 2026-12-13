@@ -8,7 +8,7 @@ the report sections [`phase3-q1-key-storage.md`](../report/phase3-q1-key-storage
 | Part | Owner | Status |
 | --- | --- | --- |
 | Generation and secure storage (`keygen.py`, `key_store.py`) | Andrew | Done |
-| Distribution and lifecycle (`distribution.py`, `lifecycle.py`) | Saif | Done; RSA calls wait on `public_key/rsa_cipher.py` |
+| Distribution and lifecycle (`distribution.py`, `lifecycle.py`) | Saif | Done |
 
 ## Files
 
@@ -20,7 +20,7 @@ the report sections [`phase3-q1-key-storage.md`](../report/phase3-q1-key-storage
 | `src/securecomm/key_management/distribution.py` | `wrap_session_key`, `unwrap_session_key`, key bundles, fingerprints |
 | `tests/unit/test_key_management.py` | 44 unit tests |
 | `tests/unit/test_key_lifecycle.py` | 27 unit tests |
-| `tests/unit/test_key_distribution.py` | 46 unit tests (21 skip until `rsa_cipher` is implemented) |
+| `tests/unit/test_key_distribution.py` | 46 unit tests (21 of them use the public key module's RSA operations) |
 
 ## Key generation (`keygen.py`)
 
@@ -182,8 +182,9 @@ It raises `KeyUnusableError` (a `KeyStoreError`) for revoked, rotated or expired
 
 ## Key distribution (`distribution.py`)
 
-RSA-OAEP and RSA-PSS come from `securecomm.public_key.rsa_cipher` (`encrypt`, `decrypt`,
-`sign`, `verify`); this module only picks and checks the keys, then calls it.
+RSA encryption and signatures come from `securecomm.public_key.rsa_cipher` (`encrypt`, `decrypt`,
+`sign`, `verify`), a hand-written textbook RSA described in [public-key.md](public-key.md); this
+module only picks and checks the keys, then calls it.
 
 ### Session keys
 
@@ -191,7 +192,7 @@ RSA-OAEP and RSA-PSS come from `securecomm.public_key.rsa_cipher` (`encrypt`, `d
 from securecomm.key_management.distribution import wrap_session_key, unwrap_session_key
 
 # Alice, who has Bob's public key in her keystore as bob_id:
-session_key, wrapped = wrap_session_key(alice_ks, bob_id)        # new AES-256 key, RSA-OAEP wrapped
+session_key, wrapped = wrap_session_key(alice_ks, bob_id)        # new AES-256 key, RSA wrapped
 # send `wrapped` to Bob, then use session_key with AES-GCM
 
 # Bob, with his own key pair stored as bob_private_id:
@@ -232,9 +233,8 @@ or a trusted `signer_public_key` to tie the key to a person.
 
 ### Tests that need the public key module
 
-Tests that perform RSA operations use the `needs_rsa` fixture: while `rsa_cipher.py` still
-raises `NotImplementedError` they are reported as skipped, and they run automatically once it
-is implemented. See which ones with `pytest tests/unit/test_key_distribution.py -rs`.
+Tests that perform RSA operations use the `needs_rsa` fixture, which skips them while `rsa_cipher.py`
+raises `NotImplementedError`. The public key module is now implemented, so all of them run.
 
 ## Known limitations
 
@@ -247,8 +247,9 @@ is implemented. See which ones with `pytest tests/unit/test_key_distribution.py 
 
 ## Open points for the team
 
-- `public_key/rsa_cipher.py` still has its own `generate_keypair` stub. It should call
-  `key_management.keygen.generate_rsa_keypair` (or be removed) so RSA key generation exists once.
+- RSA key generation exists twice: `keygen.generate_rsa_keypair` (pycryptodome) and the hand-written
+  `public_key.rsa_cipher.generate_keypair`. Both write the same PEM formats, so keys from either work
+  everywhere. `keygen` (and so `rotate_key`) could call `rsa_cipher.generate_keypair` instead.
 - `config.py` sets `GCM_NONCE_SIZE = 16`; the keystore uses 12 bytes, the size NIST SP 800-38D
   recommends for GCM. The block cipher module may want to use 12 as well.
 

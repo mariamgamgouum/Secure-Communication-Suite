@@ -1,7 +1,7 @@
 # Phase 3, Question 1 (storage): How does the key management module secure key storage?
 
 This section covers how keys are generated and how they are protected at rest. Key
-distribution (RSA-OAEP key wrapping and RSA-PSS signatures) is covered in the
+distribution (RSA key wrapping and RSA signatures) is covered in the
 distribution section.
 
 ## 1. What the module does
