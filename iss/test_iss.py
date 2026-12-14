@@ -1,0 +1,158 @@
+"""
+test_iss.py - tests for Person 2's part, including the attack cases.
+
+Run:  python -m unittest test_iss -v
+"""
+import os
+import shutil
+import socket
+import tempfile
+import threading
+import unittest
+
+from Crypto.Random import get_random_bytes
+
+from framing import send_frame, recv_frame
+from channel import SecureChannel, TamperError, ReplayError
+from storage import SecureStorage
+from server import SecureServer
+from client import SecureClient
+
+
+def make_pair():
+    """A connected client channel and server channel sharing one key (no network needed)."""
+    a, b = socket.socketpair()
+    key = get_random_bytes(32)
+    return SecureChannel(a, key, is_client=True), SecureChannel(b, key, is_client=False)
+
+
+def capture_and_inject():
+    """
+    Simulates an attacker sitting between client and server.
+    Returns (client_channel, server_channel, attacker_in, attacker_out):
+    whatever the client sends arrives at attacker_in; whatever the attacker
+    writes to attacker_out reaches the server.
+    """
+    key = get_random_bytes(32)
+    c_sock, attacker_in = socket.socketpair()
+    attacker_out, s_sock = socket.socketpair()
+    return (SecureChannel(c_sock, key, True), SecureChannel(s_sock, key, False),
+            attacker_in, attacker_out)
+
+
+class TestChannel(unittest.TestCase):
+    def test_round_trip(self):
+        client, server = make_pair()
+        client.send({"type": "chat", "text": "hi"})
+        self.assertEqual(server.recv(), {"type": "chat", "text": "hi"})
+        server.send({"type": "chat_reply", "text": "hello"})
+        self.assertEqual(client.recv()["text"], "hello")
+
+    def test_ciphertext_hides_plaintext(self):
+        client, _, attacker_in, _ = capture_and_inject()
+        client.send({"type": "chat", "text": "secret password 1234"})
+        raw = recv_frame(attacker_in)
+        self.assertNotIn(b"secret", raw)
+
+    def test_tampering_is_detected(self):
+        client, server, attacker_in, attacker_out = capture_and_inject()
+        client.send({"type": "chat", "text": "pay 100 EGP"})
+        raw = bytearray(recv_frame(attacker_in))
+        raw[12] ^= 0x01                                  # flip one bit of the ciphertext
+        send_frame(attacker_out, bytes(raw))
+        with self.assertRaises(TamperError):
+            server.recv()
+
+    def test_replay_is_detected(self):
+        client, server, attacker_in, attacker_out = capture_and_inject()
+        client.send({"type": "chat", "text": "pay 100 EGP"})
+        raw = recv_frame(attacker_in)
+        send_frame(attacker_out, raw)                    # deliver it once (fine)
+        send_frame(attacker_out, raw)                    # ...and again (replay)
+        self.assertEqual(server.recv()["text"], "pay 100 EGP")
+        with self.assertRaises(ReplayError):
+            server.recv()
+
+    def test_changing_sequence_number_is_detected(self):
+        client, server, attacker_in, attacker_out = capture_and_inject()
+        client.send({"type": "chat", "text": "first"})
+        recv_frame(attacker_in)                          # attacker drops message #0
+        client.send({"type": "chat", "text": "second"})
+        raw = bytearray(recv_frame(attacker_in))
+        raw[7] = 0                                       # relabel #1 as #0
+        send_frame(attacker_out, bytes(raw))
+        with self.assertRaises(TamperError):             # seq is authenticated (AAD)
+            server.recv()
+
+    def test_reflection_is_detected(self):
+        # Attacker sends the server's own message back to it.
+        key = get_random_bytes(32)
+        s1, s2 = socket.socketpair()
+        server = SecureChannel(s1, key, is_client=False)
+        server.send({"type": "chat_reply", "text": "ok"})
+        raw = recv_frame(s2)
+        send_frame(s2, raw)
+        with self.assertRaises(TamperError):
+            server.recv()
+
+
+class TestStorage(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.store = SecureStorage(self.dir, "storage-password")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def test_save_and_load(self):
+        self.store.save("notes.txt", b"hello")
+        self.assertEqual(self.store.load("notes.txt"), b"hello")
+
+    def test_file_is_encrypted_on_disk(self):
+        self.store.save("notes.txt", b"top secret")
+        with open(os.path.join(self.dir, "notes.txt.enc"), "rb") as f:
+            self.assertNotIn(b"top secret", f.read())
+
+    def test_tampered_file_is_rejected(self):
+        self.store.save("notes.txt", b"hello")
+        path = os.path.join(self.dir, "notes.txt.enc")
+        with open(path, "rb") as f:
+            data = bytearray(f.read())
+        data[-1] ^= 0x01                                 # flip one bit on disk
+        with open(path, "wb") as f:
+            f.write(bytes(data))
+        with self.assertRaises(ValueError):
+            self.store.load("notes.txt")
+
+    def test_wrong_storage_password_fails(self):
+        self.store.save("notes.txt", b"hello")
+        other = SecureStorage(self.dir, "wrong-password")
+        with self.assertRaises(ValueError):
+            other.load("notes.txt")
+
+    def test_path_traversal_blocked(self):
+        self.store.save("../../evil.txt", b"x")          # stored as evil.txt inside the folder
+        self.assertEqual(self.store.list_files(), ["evil.txt"])
+
+
+class TestEndToEnd(unittest.TestCase):
+    def test_full_session(self):
+        folder = tempfile.mkdtemp()
+        server = SecureServer("127.0.0.1", 0, SecureStorage(folder, "pw"))
+        port = server.start()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        client = SecureClient("127.0.0.1", port)
+        client.connect()
+        self.assertTrue(client.login({"subject": "alice"}, private_key=None))
+        self.assertEqual(client.chat("hello"), "server got: hello")
+        self.assertTrue(client.upload("report.txt", b"file contents"))
+        self.assertEqual(client.list_files(), ["report.txt"])
+        self.assertEqual(client.download("report.txt"), b"file contents")
+        client.close()
+        server.stop()
+        shutil.rmtree(folder)
+
+
+if __name__ == "__main__":
+    unittest.main()
