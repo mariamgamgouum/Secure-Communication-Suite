@@ -249,8 +249,6 @@ is implemented. See which ones with `pytest tests/unit/test_key_distribution.py 
 
 - `public_key/rsa_cipher.py` still has its own `generate_keypair` stub. It should call
   `key_management.keygen.generate_rsa_keypair` (or be removed) so RSA key generation exists once.
-- `config.py` sets `GCM_NONCE_SIZE = 16`; the keystore uses 12 bytes, the size NIST SP 800-38D
-  recommends for GCM. The block cipher module may want to use 12 as well.
 
 ## Running the tests
 
