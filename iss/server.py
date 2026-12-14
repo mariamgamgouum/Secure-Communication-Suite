@@ -2,8 +2,8 @@
 server.py - the secure server.
 
 For each client that connects, a new thread runs handle_client():
-    1. handshake  (Person 1)  -> gives us a SecureChannel
-    2. login      (challenge-response, using Person 1's functions)
+    1. handshake  (handshake.py) -> server certificate + RSA key exchange -> SecureChannel
+    2. login      (Person 1's Authenticator: certificate + signed challenge)
     3. command loop: chat / upload / download / list / quit
 If anything security-related goes wrong (bad tag, replay, failed login)
 we log it and drop that client. Other clients are not affected.
@@ -12,46 +12,49 @@ Messages are dicts, for example:
     client -> {"type": "chat", "text": "hello"}
     server -> {"type": "chat_reply", "text": "server got: hello"}
 
-Run:  python server.py
+Run:  python pki.py      (once, creates the certificates)
+      python server.py
 """
 import base64
 import socket
 import threading
+from getpass import getpass
 
 from channel import SecurityError
 from storage import SecureStorage, sha256_hex
-# TODO: when Person 1 is done, import these from their module instead.
-from person1_stubs import server_handshake, make_challenge, verify_challenge
+from handshake import Authenticator, AuthenticationError, server_handshake
 
 HOST, PORT = "127.0.0.1", 5000
 
 
 class SecureServer:
-    def __init__(self, host, port, storage, server_cert=None, server_private_key=None):
+    def __init__(self, host, port, storage, server_cert, server_private_key, authenticator):
         self.host, self.port = host, port
         self.storage = storage
-        self.server_cert = server_cert
-        self.server_private_key = server_private_key
+        self.server_cert = server_cert                  # Person 1 Certificate, sent in the handshake
+        self.server_private_key = server_private_key    # PEM, unwraps the session key
+        self.auth = authenticator                       # Person 1 Authenticator (trusts our CA)
         self.sock = None
 
     # --- step 2: login ------------------------------------------------------
     def login(self, channel) -> str:
-        """Challenge-response login. Returns the username or raises SecurityError."""
+        """Challenge-response login. Returns the username or raises SecurityError.
+
+        The username comes from the CA-signed certificate, never from the client's
+        own words, and only after the client proved it holds the matching private key.
+        """
         msg = channel.recv()
         if msg.get("type") != "login":
             raise SecurityError("expected login message")
-        cert = msg["certificate"]
-
-        challenge = make_challenge()                    # fresh random bytes every login
-        channel.send({"type": "challenge", "challenge": challenge.hex()})
-
-        reply = channel.recv()
-        signature = bytes.fromhex(reply["signature"])
-        if not verify_challenge(cert, challenge, signature):
+        try:
+            challenge = self.auth.start_login(msg["certificate"])   # checks CA signature, dates, revocation
+            channel.send({"type": "challenge", "challenge": challenge.hex()})
+            reply = channel.recv()
+            username = self.auth.finish_login(challenge, bytes.fromhex(reply["signature"]))
+        except (AuthenticationError, ValueError, TypeError, KeyError) as e:
             channel.send({"type": "login_failed"})
-            raise SecurityError("login failed for " + str(cert.get("subject")))
+            raise SecurityError(f"login failed: {e}") from None
 
-        username = cert["subject"]
         channel.send({"type": "login_ok", "user": username})
         return username
 
@@ -98,7 +101,7 @@ class SecureServer:
                 channel.send(self.handle_command(user, msg))
         except SecurityError as e:
             print(f"[!] SECURITY: dropping {user}@{addr}: {e}")
-        except (ConnectionError, ValueError, KeyError) as e:
+        except (ConnectionError, ValueError, KeyError, TypeError) as e:
             print(f"[-] {user}@{addr} disconnected: {e}")
         finally:
             conn.close()
@@ -125,8 +128,12 @@ class SecureServer:
 
 
 if __name__ == "__main__":
-    storage = SecureStorage("server_files", password="change-me-storage-password")
-    server = SecureServer(HOST, PORT, storage)
+    import pki
+    passphrase = getpass("Server key passphrase: ")
+    storage = SecureStorage("server_files", password=getpass("Storage password: "))
+    authenticator = Authenticator(pki.load_ca_public_key(), pki.CA_NAME)
+    server = SecureServer(HOST, PORT, storage, pki.load_certificate(pki.SERVER_NAME),
+                          pki.load_private_key(pki.SERVER_NAME, passphrase), authenticator)
     server.start()
     print(f"Secure server listening on {HOST}:{server.port}")
     server.serve_forever()
