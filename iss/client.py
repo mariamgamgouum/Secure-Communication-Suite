@@ -4,35 +4,43 @@ client.py - the secure client.
 SecureClient wraps the whole flow so the rest of the code (or the demo, or
 the tests) just calls connect(), login(), chat(), upload(), download().
 
-Run (after starting server.py):  python client.py
+Run (after python pki.py and starting server.py):  python client.py [username]
 """
 import base64
 import socket
+import sys
+from getpass import getpass
 
 from storage import sha256_hex
-# TODO: when Person 1 is done, import these from their module instead.
-from person1_stubs import client_handshake, sign_challenge
+from handshake import Certificate, client_handshake, sign_challenge
 
 HOST, PORT = "127.0.0.1", 5000
 
 
 class SecureClient:
-    def __init__(self, host, port, ca_public_key=None, server_name="server"):
+    def __init__(self, host, port, ca_public_key: bytes, ca_name: str, server_name: str = "server"):
         self.host, self.port = host, port
-        self.ca_public_key = ca_public_key
-        self.server_name = server_name
+        self.ca_public_key = ca_public_key      # the CA we trust to vouch for the server
+        self.ca_name = ca_name
+        self.server_name = server_name          # the certificate subject we expect
         self.channel = None
 
     def connect(self):
         sock = socket.create_connection((self.host, self.port))
-        # Person 1's handshake checks the server certificate and sets up the key.
-        self.channel = client_handshake(sock, self.ca_public_key, self.server_name)
+        try:
+            # Checks the server certificate and agrees on the session key.
+            self.channel = client_handshake(sock, self.ca_public_key, self.ca_name, self.server_name)
+        except Exception:
+            sock.close()
+            raise
 
-    def login(self, certificate: dict, private_key) -> bool:
-        self.channel.send({"type": "login", "certificate": certificate})
+    def login(self, certificate: Certificate, private_key_pem: bytes) -> bool:
+        self.channel.send({"type": "login", "certificate": certificate.to_json()})
         msg = self.channel.recv()                       # {"type": "challenge", ...}
+        if msg.get("type") != "challenge":
+            return False                                # certificate rejected
         challenge = bytes.fromhex(msg["challenge"])
-        signature = sign_challenge(private_key, challenge)
+        signature = sign_challenge(private_key_pem, challenge)
         self.channel.send({"type": "challenge_response", "signature": signature.hex()})
         return self.channel.recv()["type"] == "login_ok"
 
@@ -67,11 +75,14 @@ class SecureClient:
 
 
 if __name__ == "__main__":
-    client = SecureClient(HOST, PORT)
+    import pki
+    user = sys.argv[1] if len(sys.argv) > 1 else "alice"
+    private_key = pki.load_private_key(user, getpass(f"Passphrase for {user}'s key: "))
+    client = SecureClient(HOST, PORT, pki.load_ca_public_key(), pki.CA_NAME, pki.SERVER_NAME)
     client.connect()
-    # With the stubs any certificate works; with Person 1's code this will be
-    # a real certificate and RSA private key loaded from disk.
-    print("login ok:", client.login({"subject": "alice"}, private_key=None))
+    if not client.login(pki.load_certificate(user), private_key):
+        sys.exit("login failed")
+    print("logged in as", user)
     print("commands: chat <text> | upload <path> | download <name> | list | quit")
     while True:
         cmd, _, arg = input("> ").partition(" ")
