@@ -36,10 +36,14 @@ same_key, _ = derive_key("password", salt)      # same password + salt -> same k
 | Function | Returns | Raises `ValueError` when |
 | --- | --- | --- |
 | `generate_aes_key(bits=256)` | `bytes` (16 / 24 / 32) | `bits` is not 128, 192 or 256 |
-| `generate_rsa_keypair(bits=2048)` | `(private_pem, public_pem)` | `bits < 2048` |
+| `generate_rsa_keypair(bits=2048)` | `(private_pem, public_pem)` | `bits < 2048` or not a multiple of 256 |
 | `derive_key(password, salt=None, *, n=2**17)` | `(key, salt)`, 32-byte key | empty password, salt under 16 bytes, `n` below 2^14 or not a power of two |
 
-Randomness always comes from `Crypto.Random.get_random_bytes`. scrypt runs with
+`generate_rsa_keypair` is a thin wrapper around the public key module's hand-written
+`rsa_cipher.generate_keypair`, so RSA key generation exists in one place
+(`authentication.cert_auth.generate_keypair` calls it too).
+
+AES keys and salts come from `Crypto.Random.get_random_bytes`. scrypt runs with
 N = 2^17, r = 8, p = 1 (about 0.3 s and 128 MiB per call).
 
 ## Keystore (`key_store.py`)
@@ -231,10 +235,63 @@ or a trusted `signer_public_key` to tie the key to a person.
 
 `export_public_key(ks, key_id)` returns the public PEM of your key pair or of a stored peer key.
 
-### Tests that need the public key module
+### Sharing a key with a partner from the command line
 
-Tests that perform RSA operations use the `needs_rsa` fixture, which skips them while `rsa_cipher.py`
-raises `NotImplementedError`. The public key module is now implemented, so all of them run.
+These commands use the users' PKI keystores (`data/pki/USER.keystore.json`, created by
+`securecomm pki init alice bob`), which already hold each user's RSA key pair. Each command asks for
+that user's keystore passphrase. The example is alice sharing a session key with bob.
+
+1. Each of them exports their public key as a signed bundle and sends it to the other. It prints a
+   fingerprint they can read to each other over the phone:
+
+```powershell
+securecomm export-key alice
+```
+
+```powershell
+securecomm export-key bob
+```
+
+2. Each imports the other's bundle. Without `--fingerprint`, the key must match the owner's
+   certificate signed by the CA (and not revoked); with `--fingerprint "XXXX ..."` it must match the
+   fingerprint the owner read out. A key that matches neither is refused:
+
+```powershell
+securecomm import-key bob alice.pubkey.json
+```
+
+```powershell
+securecomm import-key alice bob.pubkey.json
+```
+
+3. alice creates a new AES-256 session key. It is wrapped with bob's public key (`wrap_session_key`),
+   stored in her keystore as `session with bob`, and written to `alice-to-bob.key.json` with
+   her signature:
+
+```powershell
+securecomm send-key alice bob
+```
+
+4. bob checks alice's signature and unwraps the key with his private key (`unwrap_session_key`). It
+   is stored in his keystore as `session with alice`:
+
+```powershell
+securecomm receive-key bob alice-to-bob.key.json
+```
+
+5. Both now hold the same key, so alice can encrypt a message that only bob can read:
+
+```powershell
+securecomm encrypt message.txt message.enc --user alice --key "session with bob"
+```
+
+```powershell
+securecomm decrypt message.enc message.txt --user bob --key "session with alice"
+```
+
+`securecomm keys --user bob` lists what is in bob's keystore. An edited key file, a forged
+signature, a key file meant for someone else, or the wrong key are all refused
+(`tests/integration/test_key_sharing_cli.py`).
 
 ## Known limitations
 
@@ -244,11 +301,6 @@ raises `NotImplementedError`. The public key module is now implemented, so all o
 - Python cannot reliably wipe the master key from memory while the keystore is open.
 - Two `KeyStore` objects open on the same file will overwrite each other's changes; open the
   keystore once per process.
-
-## Open points for the team
-
-- `public_key/rsa_cipher.py` still has its own `generate_keypair` stub. It should call
-  `key_management.keygen.generate_rsa_keypair` (or be removed) so RSA key generation exists once.
 
 ## Running the tests
 

@@ -1,7 +1,7 @@
 """Key distribution: sharing public keys and session keys between users.
 
 This module decides *which* keys are used and *how* they move between users.
-The RSA operations themselves (RSA-OAEP encrypt/decrypt, RSA-PSS sign/verify)
+The RSA operations themselves (PKCS #1 v1.5 encrypt/decrypt and sign/verify)
 come from the public key module, securecomm.public_key.rsa_cipher; nothing
 here implements RSA.
 
@@ -42,7 +42,7 @@ Bundle format (UTF-8 JSON)::
         "created":    str,   # ISO 8601 UTC
         "expires":    str | None,
         "signer_id":  str,   # key_id of the signing key; equals key_id if self-signed
-        "signature":  str    # base64 RSA-PSS signature over the other fields
+        "signature":  str    # base64 RSA signature over the other fields
     }
 
 The signature covers the canonical JSON (sorted keys, no spaces) of every

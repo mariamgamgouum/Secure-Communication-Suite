@@ -11,7 +11,7 @@ as:
 and the receiver first reads exactly 4 bytes, then reads exactly that many
 payload bytes.
 
-Used by: channel.py (SecureChannel) and Person 1's handshake.
+Used by: channel.py (SecureChannel) and handshake.py.
 Needs: nothing but the socket module.
 """
 import struct

@@ -53,15 +53,13 @@ from Crypto.Cipher import AES
 from Crypto.PublicKey import RSA
 from Crypto.Random import get_random_bytes
 
-from securecomm.config import KEYS_DIR
+from securecomm.config import GCM_NONCE_SIZE, KEYS_DIR
 from securecomm.hashing.sha256 import fingerprint
 from securecomm.key_management.keygen import SCRYPT_N, derive_key
 
 DEFAULT_PATH = KEYS_DIR / "keystore.json"
 
 FORMAT_VERSION = 1
-NONCE_SIZE = 12
-"""GCM nonce length in bytes; 96 bits is the length NIST SP 800-38D recommends."""
 
 KEY_TYPES = ("aes", "rsa-private", "rsa-public")
 STATUSES = ("active", "rotated", "revoked")
@@ -287,7 +285,7 @@ def _classify(key: bytes) -> tuple[str, bytes]:
 
 
 def _seal(master_key: bytes, plaintext: bytes, aad: bytes) -> dict:
-    nonce = get_random_bytes(NONCE_SIZE)
+    nonce = get_random_bytes(GCM_NONCE_SIZE)  # 96 bits, as NIST SP 800-38D recommends
     cipher = AES.new(master_key, AES.MODE_GCM, nonce=nonce)
     cipher.update(aad)
     ciphertext, tag = cipher.encrypt_and_digest(plaintext)

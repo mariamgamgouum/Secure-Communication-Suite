@@ -1,8 +1,7 @@
 """
-handshake.py - connects the ISS module to Person 1's certificate-based
-authentication (src/securecomm/authentication/cert_auth.py).
-
-This replaces the old person1_stubs.py. Two jobs:
+handshake.py - connects the ISS module to the certificate-based
+authentication module (securecomm.authentication.cert_auth) and the public
+key module (securecomm.public_key.rsa_cipher). Two jobs:
 
 1. The handshake, which runs once per connection before anything is encrypted.
    It checks the server's certificate and agrees on a fresh AES session key.
@@ -13,11 +12,17 @@ This replaces the old person1_stubs.py. Two jobs:
                signature, validity dates) and check that its subject is the
                server we meant to reach.
                secret  = 32 random bytes
-               wrapped = RSA-OAEP(server public key from the certificate, secret)
+               wrapped = RSA-encrypt(server public key from the certificate, secret)
+                         (public key module, PKCS #1 v1.5 framing)
 
        client -> server   {"wrapped_key": <hex>, "client_random": <32 bytes hex>}
 
-       server: secret = RSA-OAEP decrypt with the server's private key
+       server: secret = RSA-decrypt with the server's private key. If the
+               padding is wrong the server does NOT say so: it carries on
+               with a random secret instead ("implicit rejection", as TLS 1.2
+               does). The keys then differ and the client's first message
+               fails like any other wrong key, so the server cannot be used
+               as a padding oracle (Bleichenbacher's attack).
 
        both:   session_key = HKDF-SHA256(secret, salt = client_random + server_random)
 
@@ -28,7 +33,7 @@ This replaces the old person1_stubs.py. Two jobs:
    server therefore never reuses an old key, which matters because reusing
    an AES-GCM key with the same nonces would break its security.
 
-2. Login over the encrypted channel, re-exported from Person 1's module:
+2. Login over the encrypted channel, re-exported from the authentication module:
    Authenticator (server side) and sign_challenge (client side).
 
 The handshake messages are plain JSON frames: they hold nothing secret (a
@@ -36,25 +41,18 @@ certificate, random values and an RSA-encrypted secret).
 """
 import json
 import secrets
-import sys
-from pathlib import Path
 
-from Crypto.Cipher import PKCS1_OAEP
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
-from Crypto.PublicKey import RSA
 
-from channel import SecureChannel, SecurityError
-from framing import send_frame, recv_frame
+from securecomm.config import AES_KEY_SIZE
+from securecomm.public_key import rsa_cipher
+from securecomm.network.channel import SecureChannel, SecurityError
+from securecomm.network.framing import send_frame, recv_frame
 
-try:
-    from securecomm.authentication import cert_auth
-except ImportError:
-    # Running from the iss/ folder without `pip install -e .`: use the repo's src/ folder.
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-    from securecomm.authentication import cert_auth
+from securecomm.authentication import cert_auth
 
-# Person 1's API, re-exported so server.py and client.py import from one place.
+# The authentication module's API, re-exported so server.py and client.py import from one place.
 Certificate = cert_auth.Certificate
 CertificateAuthority = cert_auth.CertificateAuthority
 Authenticator = cert_auth.Authenticator
@@ -64,7 +62,7 @@ sign_challenge = cert_auth.sign_challenge
 
 RANDOM_SIZE = 32
 SECRET_SIZE = 32
-SESSION_KEY_SIZE = 32                      # AES-256, what SecureChannel expects
+SESSION_KEY_SIZE = AES_KEY_SIZE           # AES-256, what SecureChannel expects
 HKDF_INFO = b"securecomm-iss-session-v1"
 
 
@@ -116,8 +114,7 @@ def make_key_exchange(hello: bytes, ca_public_key_pem: bytes, ca_name: str,
 
     secret = secrets.token_bytes(SECRET_SIZE)
     client_random = secrets.token_bytes(RANDOM_SIZE)
-    server_key = RSA.import_key(cert.public_key_pem)
-    wrapped = PKCS1_OAEP.new(server_key, hashAlgo=SHA256).encrypt(secret)
+    wrapped = rsa_cipher.encrypt(cert.public_key_pem, secret)
 
     reply = json.dumps({"wrapped_key": wrapped.hex(), "client_random": client_random.hex()}).encode()
     return reply, derive_session_key(secret, client_random, server_random)
@@ -140,12 +137,13 @@ def server_handshake(sock, server_cert: Certificate, server_private_key_pem: byt
     wrapped = _from_hex(wrapped_hex)
     client_random = _from_hex(client_random_hex, RANDOM_SIZE)
 
-    private_key = RSA.import_key(server_private_key_pem)
     try:
-        secret = PKCS1_OAEP.new(private_key, hashAlgo=SHA256).decrypt(wrapped)
-    except ValueError:
-        raise HandshakeError("could not unwrap the session key") from None
+        secret = rsa_cipher.decrypt(server_private_key_pem, wrapped)
+    except rsa_cipher.DecryptionError:
+        secret = b""
     if len(secret) != SECRET_SIZE:
-        raise HandshakeError("unwrapped secret has the wrong length")
+        # Implicit rejection: never reveal that unwrapping failed (no padding oracle).
+        # The session keys will not match and the first message fails its GCM tag.
+        secret = secrets.token_bytes(SECRET_SIZE)
 
     return SecureChannel(sock, derive_session_key(secret, client_random, server_random), is_client=False)

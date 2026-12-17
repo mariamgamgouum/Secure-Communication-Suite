@@ -10,8 +10,11 @@ MODULES = [
     "securecomm.public_key.rsa_cipher",
     "securecomm.hashing.sha256",
     "securecomm.key_management.key_store",
-    "securecomm.authentication.password_auth",
-    "securecomm.network.secure_channel",
+    "securecomm.authentication.cert_auth",
+    "securecomm.network.channel",
+    "securecomm.network.handshake",
+    "securecomm.network.server",
+    "securecomm.network.client",
 ]
 
 
