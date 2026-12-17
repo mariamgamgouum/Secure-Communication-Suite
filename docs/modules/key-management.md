@@ -235,11 +235,6 @@ or a trusted `signer_public_key` to tie the key to a person.
 
 `export_public_key(ks, key_id)` returns the public PEM of your key pair or of a stored peer key.
 
-### Tests that need the public key module
-
-Tests that perform RSA operations use the `needs_rsa` fixture, which skips them while `rsa_cipher.py`
-raises `NotImplementedError`. The public key module is now implemented, so all of them run.
-
 ## Known limitations
 
 - Revocation is local to one keystore; there is no shared revocation list.

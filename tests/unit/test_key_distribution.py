@@ -1,9 +1,7 @@
 """Tests for securecomm.key_management.distribution.
 
 Key distribution uses the public key module (securecomm.public_key.rsa_cipher)
-for RSA-OAEP and RSA-PSS. Tests marked with the needs_rsa fixture are skipped
-while that module is still a stub, and run automatically once it is
-implemented. The other tests check behaviour that does not reach RSA.
+to wrap session keys and sign key bundles.
 """
 
 import base64
@@ -28,21 +26,9 @@ from securecomm.key_management.distribution import (
 from securecomm.key_management.key_store import KeyStore, KeyStoreError, compute_key_id
 from securecomm.key_management.keygen import generate_aes_key, generate_rsa_keypair
 from securecomm.key_management.lifecycle import KeyUnusableError
-from securecomm.public_key import rsa_cipher
 
 PASSWORD = "correct horse battery staple"
 FAST_N = 2**14  # lower scrypt cost so the tests run quickly
-
-
-@pytest.fixture(scope="module")
-def needs_rsa():
-    """Skip the test until the public key module implements RSA-OAEP and RSA-PSS."""
-    private_pem, public_pem = generate_rsa_keypair()
-    try:
-        rsa_cipher.decrypt(private_pem, rsa_cipher.encrypt(public_pem, b"probe"))
-        rsa_cipher.verify(public_pem, b"probe", rsa_cipher.sign(private_pem, b"probe"))
-    except NotImplementedError:
-        pytest.skip("public key module (rsa_cipher) is not implemented yet")
 
 
 @pytest.fixture(scope="module")
@@ -240,7 +226,7 @@ def test_bundle_signer_must_match_signer_id(alice_pair, bob_pair, server_pair):
 # --- session keys (need the public key module) --------------------------------
 
 
-def test_wrap_and_unwrap_session_key(needs_rsa, alice, bob, bob_pair):
+def test_wrap_and_unwrap_session_key(alice, bob, bob_pair):
     alice_ks, _ = alice
     bob_ks, bob_id = bob
     peer_id = alice_ks.store_key(bob_pair[1])
@@ -250,7 +236,7 @@ def test_wrap_and_unwrap_session_key(needs_rsa, alice, bob, bob_pair):
     assert unwrap_session_key(bob_ks, bob_id, wrapped) == session_key
 
 
-def test_wrap_given_session_key(needs_rsa, alice, bob, bob_pair):
+def test_wrap_given_session_key(alice, bob, bob_pair):
     alice_ks, _ = alice
     bob_ks, bob_id = bob
     peer_id = alice_ks.store_key(bob_pair[1])
@@ -260,21 +246,21 @@ def test_wrap_given_session_key(needs_rsa, alice, bob, bob_pair):
     assert unwrap_session_key(bob_ks, bob_id, wrapped) == key
 
 
-def test_wrap_rejects_bad_session_key_size(needs_rsa, alice, bob_pair):
+def test_wrap_rejects_bad_session_key_size(alice, bob_pair):
     ks, _ = alice
     peer_id = ks.store_key(bob_pair[1])
     with pytest.raises(ValueError):
         wrap_session_key(ks, peer_id, b"short")
 
 
-def test_wrapping_twice_gives_different_ciphertexts(needs_rsa, alice, bob_pair):
+def test_wrapping_twice_gives_different_ciphertexts(alice, bob_pair):
     ks, _ = alice
     peer_id = ks.store_key(bob_pair[1])
     key = generate_aes_key()
     assert wrap_session_key(ks, peer_id, key)[1] != wrap_session_key(ks, peer_id, key)[1]
 
 
-def test_wrong_private_key_cannot_unwrap(needs_rsa, alice, bob_pair):
+def test_wrong_private_key_cannot_unwrap(alice, bob_pair):
     alice_ks, alice_id = alice
     peer_id = alice_ks.store_key(bob_pair[1])
     _, wrapped = wrap_session_key(alice_ks, peer_id)
@@ -282,7 +268,7 @@ def test_wrong_private_key_cannot_unwrap(needs_rsa, alice, bob_pair):
         unwrap_session_key(alice_ks, alice_id, wrapped)
 
 
-def test_unwrap_can_store_session_key(needs_rsa, alice, bob, bob_pair):
+def test_unwrap_can_store_session_key(alice, bob, bob_pair):
     alice_ks, _ = alice
     bob_ks, bob_id = bob
     peer_id = alice_ks.store_key(bob_pair[1])
@@ -294,7 +280,7 @@ def test_unwrap_can_store_session_key(needs_rsa, alice, bob, bob_pair):
     assert meta["type"] == "aes" and meta["label"] == "from alice"
 
 
-def test_rotated_private_key_still_unwraps_old_session_keys(needs_rsa, alice, bob, bob_pair):
+def test_rotated_private_key_still_unwraps_old_session_keys(alice, bob, bob_pair):
     alice_ks, _ = alice
     bob_ks, bob_id = bob
     peer_id = alice_ks.store_key(bob_pair[1])
@@ -307,7 +293,7 @@ def test_rotated_private_key_still_unwraps_old_session_keys(needs_rsa, alice, bo
 # --- key bundles (need the public key module) ---------------------------------
 
 
-def test_self_signed_bundle_round_trip(needs_rsa, alice, bob):
+def test_self_signed_bundle_round_trip(alice, bob):
     alice_ks, alice_id = alice
     bob_ks, _ = bob
     bundle = create_key_bundle(alice_ks, alice_id, owner="alice")
@@ -321,7 +307,7 @@ def test_self_signed_bundle_round_trip(needs_rsa, alice, bob):
     assert meta["type"] == "rsa-public" and meta["label"] == "alice"
 
 
-def test_imported_key_can_be_used_to_wrap(needs_rsa, alice, bob):
+def test_imported_key_can_be_used_to_wrap(alice, bob):
     alice_ks, alice_id = alice
     bob_ks, _ = bob
     peer_id = import_key_bundle(bob_ks, create_key_bundle(alice_ks, alice_id), expected_fingerprint=alice_id)
@@ -329,14 +315,14 @@ def test_imported_key_can_be_used_to_wrap(needs_rsa, alice, bob):
     assert unwrap_session_key(alice_ks, alice_id, wrapped) == session_key
 
 
-def test_import_twice_returns_same_id(needs_rsa, alice, bob):
+def test_import_twice_returns_same_id(alice, bob):
     alice_ks, alice_id = alice
     bob_ks, _ = bob
     bundle = create_key_bundle(alice_ks, alice_id)
     assert import_key_bundle(bob_ks, bundle) == import_key_bundle(bob_ks, bundle)
 
 
-def test_locally_revoked_key_is_not_reimported(needs_rsa, alice, bob):
+def test_locally_revoked_key_is_not_reimported(alice, bob):
     alice_ks, alice_id = alice
     bob_ks, _ = bob
     bundle = create_key_bundle(alice_ks, alice_id)
@@ -346,7 +332,7 @@ def test_locally_revoked_key_is_not_reimported(needs_rsa, alice, bob):
 
 
 @pytest.mark.parametrize("field, value", [("owner", "mallory"), ("expires", None), ("created", "2020-01-01T00:00:00+00:00")])
-def test_edited_bundle_fails_signature(needs_rsa, alice, field, value):
+def test_edited_bundle_fails_signature(alice, field, value):
     ks, key_id = alice
     lifecycle.set_expiry(ks, key_id, datetime.now(timezone.utc) + timedelta(days=30))
     bundle = edit_bundle(create_key_bundle(ks, key_id, owner="alice"), **{field: value})
@@ -354,7 +340,7 @@ def test_edited_bundle_fails_signature(needs_rsa, alice, field, value):
         verify_key_bundle(bundle)
 
 
-def test_swapped_public_key_is_detected(needs_rsa, alice, bob_pair):
+def test_swapped_public_key_is_detected(alice, bob_pair):
     """A man in the middle replaces the key and fixes key_id/signer_id, but cannot re-sign."""
     ks, key_id = alice
     mallory_id = compute_key_id(bob_pair[1])
@@ -368,7 +354,7 @@ def test_swapped_public_key_is_detected(needs_rsa, alice, bob_pair):
         verify_key_bundle(bundle)
 
 
-def test_mallory_self_signed_bundle_fails_fingerprint_check(needs_rsa, alice, tmp_path, bob_pair):
+def test_mallory_self_signed_bundle_fails_fingerprint_check(alice, tmp_path, bob_pair):
     """A self-signed bundle from the attacker is valid, but the fingerprint check catches it."""
     _, alice_id = alice
     mallory_ks = new_store(tmp_path, "mallory")
@@ -379,7 +365,7 @@ def test_mallory_self_signed_bundle_fails_fingerprint_check(needs_rsa, alice, tm
         verify_key_bundle(bundle, expected_fingerprint=alice_id)
 
 
-def test_corrupted_signature_is_rejected(needs_rsa, alice):
+def test_corrupted_signature_is_rejected(alice):
     ks, key_id = alice
     bundle = create_key_bundle(ks, key_id)
     signature = bytearray(base64.b64decode(json.loads(bundle)["signature"]))
@@ -388,7 +374,7 @@ def test_corrupted_signature_is_rejected(needs_rsa, alice):
         verify_key_bundle(edit_bundle(bundle, signature=base64.b64encode(bytes(signature)).decode()))
 
 
-def test_server_signed_bundle(needs_rsa, tmp_path, alice_pair, server_pair, bob):
+def test_server_signed_bundle(tmp_path, alice_pair, server_pair, bob):
     """The server vouches for Alice's key; Bob trusts the server's public key."""
     server_ks = new_store(tmp_path, "server")
     server_id = server_ks.store_key(server_pair[0])
@@ -400,7 +386,7 @@ def test_server_signed_bundle(needs_rsa, tmp_path, alice_pair, server_pair, bob)
     assert imported == compute_key_id(alice_pair[1])
 
 
-def test_server_signed_bundle_with_wrong_signer_fails(needs_rsa, tmp_path, alice_pair, server_pair, bob_pair):
+def test_server_signed_bundle_with_wrong_signer_fails(tmp_path, alice_pair, server_pair, bob_pair):
     server_ks = new_store(tmp_path, "server")
     server_id = server_ks.store_key(server_pair[0])
     alice_on_server = server_ks.store_key(alice_pair[1])
@@ -409,7 +395,7 @@ def test_server_signed_bundle_with_wrong_signer_fails(needs_rsa, tmp_path, alice
         verify_key_bundle(bundle, signer_public_key=bob_pair[1])
 
 
-def test_expired_bundle_is_rejected(needs_rsa, alice):
+def test_expired_bundle_is_rejected(alice):
     ks, key_id = alice
     expires = datetime.now(timezone.utc) + timedelta(days=1)
     lifecycle.set_expiry(ks, key_id, expires)
@@ -419,7 +405,7 @@ def test_expired_bundle_is_rejected(needs_rsa, alice):
         verify_key_bundle(bundle, now=expires + timedelta(seconds=1))
 
 
-def test_imported_key_keeps_bundle_expiry(needs_rsa, alice, bob):
+def test_imported_key_keeps_bundle_expiry(alice, bob):
     alice_ks, alice_id = alice
     bob_ks, _ = bob
     expires = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=7)
