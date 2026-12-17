@@ -51,6 +51,8 @@ securecomm --help
 | `securecomm hash FILE` | SHA-256 of a file |
 | `securecomm encrypt SRC DST` / `decrypt SRC DST` | Password-based file encryption (scrypt + AES-256-GCM) |
 | `securecomm keygen aes\|rsa` / `securecomm keys` | Generate keys into, and list, the encrypted keystore |
+| `securecomm export-key` / `import-key` / `send-key` / `receive-key` | Share a public key and an AES session key with a partner ([walkthrough](docs/modules/key-management.md#sharing-a-key-with-a-partner-from-the-command-line)) |
+| `securecomm encrypt/decrypt ... --user U --key K` | Encrypt with a key from U's keystore, such as a shared session key |
 | `securecomm pki init [USER ...]` / `add-user` / `revoke` | Demo certificate authority and user certificates |
 | `securecomm server` | Run the secure server |
 | `securecomm client [USER]` | Connect to it as USER |
@@ -80,7 +82,7 @@ See the [internet services guide](docs/modules/internet-services.md) for details
 pytest
 ```
 
-Unit, integration and security tests: 412 in total. The OpenSSL cross-checks skip if `openssl`
+Unit, integration and security tests: 424 in total. The OpenSSL cross-checks skip if `openssl`
 is not on `PATH`. See the [Phase 4 report](docs/report/phase4-integration-testing.md).
 
 ## Project phases

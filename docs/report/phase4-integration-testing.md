@@ -71,7 +71,14 @@ What changed during integration:
   keys in key management keystores (scrypt + AES-256-GCM) and loads them through the lifecycle
   rules, so a revoked or expired key cannot be used.
 - **One entry point.** `securecomm` (the CLI) exposes every module: `hash`, `encrypt`/`decrypt`,
-  `keygen`/`keys`, `pki init|add-user|revoke`, `server`, `client`.
+  `keygen`/`keys`, `export-key`/`import-key`/`send-key`/`receive-key`,
+  `pki init|add-user|revoke`, `server`, `client`.
+- **Users can share keys with each other.** The key distribution module was only reachable from
+  code. The `export-key`, `import-key`, `send-key` and `receive-key` commands now use it with the users' PKI
+  keystores: a partner's public key is accepted only if it matches their CA certificate (or a
+  fingerprint they read out), and a session key is wrapped with the partner's public key and
+  signed by the sender. This covers the user story "use public key cryptosystems to securely
+  share keys with my communication partner".
 - **Constants are shared.** The GCM nonce size (12 bytes) and RSA key size come from `config`; the
   keystore had its own copy, and `config` once said 16.
 
@@ -99,7 +106,7 @@ All tests use pytest and run with one command, `pytest`, from the repository roo
 | Security (attack) tests | An active attacker on the network | Man in the middle with a rogue CA, stolen certificate without its key, replayed key exchange, replayed / reordered / reflected / forged / truncated / oversized frames, padding-oracle probe, path traversal |
 | Lifecycle tests | Key state rules | Expired, revoked and rotated keys refused; rotated keys still decrypt old data |
 | Concurrency tests | Shared use from threads | 8 threads sharing one RSA key pair; several clients on one server |
-| CLI tests | The `securecomm` commands | `hash` matches `hashlib`; `encrypt`/`decrypt` round trip and tamper rejection; `keygen` writes to the keystore |
+| CLI tests | The `securecomm` commands | `hash` matches `hashlib`; `encrypt`/`decrypt` round trip and tamper rejection; `keygen` writes to the keystore; alice and bob exchange public keys and a session key, with wrong fingerprints, a correctly signed bundle claiming someone else's name, edited and forged key files refused |
 
 ### 2.2 Test files
 
@@ -115,8 +122,9 @@ All tests use pytest and run with one command, `pytest`, from the repository roo
 | `tests/unit/test_imports.py` | Every module imports; CLI help | 13 |
 | `tests/integration/test_iss.py` | Channel, storage, handshake, end-to-end attacks | 20 |
 | `tests/integration/test_suite_integration.py` | PKI, keystores, CLI, cross-module checks | 16 |
+| `tests/integration/test_key_sharing_cli.py` | Sharing keys with a partner through the CLI | 12 |
 | `tests/security/test_attacks.py` | Network attacker | 7 |
-| **Total** | | **412** |
+| **Total** | | **424** |
 
 ### 2.3 How to run them
 
@@ -138,7 +146,7 @@ Run on 17 December 2026, Windows 11, Python 3.12, pycryptodome 4.7.0, with OpenS
 
 | Tests | Passed | Failed | Skipped | Time |
 | --- | --- | --- | --- | --- |
-| 412 | 412 | 0 | 0 | about 47 s |
+| 424 | 424 | 0 | 0 | about 65 s |
 
 Most of the time is RSA key generation in pure Python (about 0.5 to 2 s per key) and scrypt.
 

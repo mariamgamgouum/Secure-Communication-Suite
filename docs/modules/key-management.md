@@ -235,6 +235,64 @@ or a trusted `signer_public_key` to tie the key to a person.
 
 `export_public_key(ks, key_id)` returns the public PEM of your key pair or of a stored peer key.
 
+### Sharing a key with a partner from the command line
+
+These commands use the users' PKI keystores (`data/pki/USER.keystore.json`, created by
+`securecomm pki init alice bob`), which already hold each user's RSA key pair. Each command asks for
+that user's keystore passphrase. The example is alice sharing a session key with bob.
+
+1. Each of them exports their public key as a signed bundle and sends it to the other. It prints a
+   fingerprint they can read to each other over the phone:
+
+```powershell
+securecomm export-key alice
+```
+
+```powershell
+securecomm export-key bob
+```
+
+2. Each imports the other's bundle. Without `--fingerprint`, the key must match the owner's
+   certificate signed by the CA (and not revoked); with `--fingerprint "XXXX ..."` it must match the
+   fingerprint the owner read out. A key that matches neither is refused:
+
+```powershell
+securecomm import-key bob alice.pubkey.json
+```
+
+```powershell
+securecomm import-key alice bob.pubkey.json
+```
+
+3. alice creates a new AES-256 session key. It is wrapped with bob's public key (`wrap_session_key`),
+   stored in her keystore as `session with bob`, and written to `alice-to-bob.key.json` with
+   her signature:
+
+```powershell
+securecomm send-key alice bob
+```
+
+4. bob checks alice's signature and unwraps the key with his private key (`unwrap_session_key`). It
+   is stored in his keystore as `session with alice`:
+
+```powershell
+securecomm receive-key bob alice-to-bob.key.json
+```
+
+5. Both now hold the same key, so alice can encrypt a message that only bob can read:
+
+```powershell
+securecomm encrypt message.txt message.enc --user alice --key "session with bob"
+```
+
+```powershell
+securecomm decrypt message.enc message.txt --user bob --key "session with alice"
+```
+
+`securecomm keys --user bob` lists what is in bob's keystore. An edited key file, a forged
+signature, a key file meant for someone else, or the wrong key are all refused
+(`tests/integration/test_key_sharing_cli.py`).
+
 ## Known limitations
 
 - Revocation is local to one keystore; there is no shared revocation list.
