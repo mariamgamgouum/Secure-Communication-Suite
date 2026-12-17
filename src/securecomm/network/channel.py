@@ -13,25 +13,29 @@ What protects against what:
                       if even one bit changed (integrity)
   * Replay         -> every message carries a sequence number 0,1,2,... and
                       the receiver only accepts the number it expects next
-  * Reflection     -> the nonce includes a direction byte (client->server is
-                      0x01, server->client is 0x02), so a message bounced back
-                      to its sender fails to decrypt. This also guarantees the
-                      two sides never use the same nonce with the same key.
+  * Reflection     -> the associated data includes a direction byte
+                      (client->server is 0x01, server->client is 0x02), so a
+                      message bounced back to its sender fails to decrypt.
+
+The encryption itself is the suite's block cipher module
+(securecomm.block_cipher.aes_cipher): AES-256-GCM with a fresh random 12-byte
+nonce per message.
 
 Wire format of one encrypted frame:
-    [ 8-byte sequence number ][ ciphertext ][ 16-byte GCM tag ]
-The sequence number is sent in the clear but is also "associated data"
-(AAD) in GCM, so it is authenticated: changing it breaks the tag.
+    [ 8-byte sequence number ][ 12-byte nonce ][ ciphertext ][ 16-byte GCM tag ]
+The sequence number is sent in the clear but, together with the direction
+byte, is GCM "associated data" (AAD), so it is authenticated: changing it
+breaks the tag.
 
-Needs: framing.py (send_frame/recv_frame) and a session key from
-Person 1's handshake.
+Needs: framing.py (send_frame/recv_frame) and a session key from the
+handshake (handshake.py).
 """
 import json
-from Crypto.Cipher import AES
 
+from securecomm.block_cipher import aes_cipher
+from securecomm.config import AES_KEY_SIZE
 from securecomm.network.framing import send_frame, recv_frame
 
-TAG_SIZE = 16
 SEQ_SIZE = 8
 CLIENT_TO_SERVER = b"\x01"
 SERVER_TO_CLIENT = b"\x02"
@@ -51,8 +55,8 @@ class ReplayError(SecurityError):
 
 class SecureChannel:
     def __init__(self, sock, session_key: bytes, is_client: bool):
-        if len(session_key) != 32:
-            raise ValueError("session key must be 32 bytes (AES-256)")
+        if len(session_key) != AES_KEY_SIZE:
+            raise ValueError(f"session key must be {AES_KEY_SIZE} bytes (AES-256)")
         self.sock = sock
         self.key = session_key
         # Each side sends in one direction and receives in the other.
@@ -63,43 +67,29 @@ class SecureChannel:
         self.send_seq = 0     # number of the next message we send
         self.recv_seq = 0     # number of the next message we expect
 
-    # --- helpers -----------------------------------------------------------
-    @staticmethod
-    def _nonce(direction: bytes, seq: int) -> bytes:
-        """12-byte GCM nonce = direction (1) + 3 zero bytes + seq (8). Never repeats."""
-        return direction + b"\x00\x00\x00" + seq.to_bytes(SEQ_SIZE, "big")
-
     # --- public API --------------------------------------------------------
     def send(self, message: dict) -> None:
         """Encrypt a dict and send it as one frame."""
         plaintext = json.dumps(message).encode()
         header = self.send_seq.to_bytes(SEQ_SIZE, "big")
-
-        cipher = AES.new(self.key, AES.MODE_GCM, nonce=self._nonce(self.send_dir, self.send_seq))
-        cipher.update(header)                          # authenticate the seq number (AAD)
-        ciphertext, tag = cipher.encrypt_and_digest(plaintext)
-
-        send_frame(self.sock, header + ciphertext + tag)
+        # The direction and seq number are authenticated (AAD), not encrypted.
+        blob = aes_cipher.encrypt(self.key, plaintext, aad=self.send_dir + header)
+        send_frame(self.sock, header + blob)
         self.send_seq += 1
 
     def recv(self) -> dict:
         """Receive one frame, check it, decrypt it and return the dict."""
         frame = recv_frame(self.sock)
-        if len(frame) < SEQ_SIZE + TAG_SIZE:
+        if len(frame) < SEQ_SIZE + aes_cipher.OVERHEAD:
             raise TamperError("frame too short")
 
-        header = frame[:SEQ_SIZE]
-        ciphertext = frame[SEQ_SIZE:-TAG_SIZE]
-        tag = frame[-TAG_SIZE:]
-
+        header, blob = frame[:SEQ_SIZE], frame[SEQ_SIZE:]
         seq = int.from_bytes(header, "big")
         if seq != self.recv_seq:
             raise ReplayError(f"expected message #{self.recv_seq}, got #{seq}")
 
-        cipher = AES.new(self.key, AES.MODE_GCM, nonce=self._nonce(self.recv_dir, seq))
-        cipher.update(header)
         try:
-            plaintext = cipher.decrypt_and_verify(ciphertext, tag)
+            plaintext = aes_cipher.decrypt(self.key, blob, aad=self.recv_dir + header)
         except ValueError:
             raise TamperError("authentication tag check failed - message was modified")
 
