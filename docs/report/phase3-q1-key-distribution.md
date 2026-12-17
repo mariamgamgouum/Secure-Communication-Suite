@@ -17,8 +17,8 @@ managed after it is created (expiry, revocation and rotation).
 | | `create_key_bundle`, `verify_key_bundle`, `import_key_bundle` | Share an RSA public key in a signed package and import it safely. |
 | | `export_public_key`, `format_fingerprint` | Get the public half of a key pair; show a fingerprint people can compare. |
 
-The RSA operations themselves (RSA-OAEP encryption and RSA-PSS signatures) are provided by
-the public key module, `securecomm.public_key.rsa_cipher`. The key management module decides
+The RSA operations themselves (encryption and signatures, implemented by hand as textbook RSA
+with PKCS #1 v1.5 framing) are provided by the public key module, `securecomm.public_key.rsa_cipher`. The key management module decides
 which key is used and checks it, then calls that module. No RSA code is duplicated.
 
 ## 2. The key distribution problem
@@ -33,7 +33,7 @@ man-in-the-middle attack.
 
 The module therefore solves two things:
 
-1. **Session keys** are distributed with RSA-OAEP key wrapping (hybrid encryption).
+1. **Session keys** are distributed with RSA key wrapping (hybrid encryption).
 2. **Public keys** are distributed in signed bundles whose fingerprints can be checked, so
    a swapped key is detected.
 
@@ -41,18 +41,22 @@ The module therefore solves two things:
 
 For each conversation a fresh 256-bit AES session key is generated from the operating
 system's secure random generator. `wrap_session_key` encrypts it with the recipient's RSA
-public key using **RSA-OAEP**; only the matching private key can recover it with
+public key using **RSA**, inside a randomised `00 02 ‖ random ‖ 00 ‖ key` block; only the
+matching private key can recover it with
 `unwrap_session_key`. The session key then encrypts the actual messages with AES-GCM.
 
 This combines the strengths of both: RSA is only used once, on 32 bytes, while the bulk
 data is encrypted by AES, which is far faster. It is the same pattern TLS, PGP and S/MIME
 use.
 
-- **Why OAEP.** Textbook RSA is deterministic, so the same key wrapped twice gives the same
-  ciphertext, and it is malleable. OAEP adds randomness and padding that is checked on
-  decryption, so wrapping the same key twice gives different ciphertexts (tested) and a
-  modified ciphertext is rejected. It also defeats Bleichenbacher-style padding attacks
-  that broke the older PKCS#1 v1.5 padding.
+- **Why the framing.** Raw textbook RSA is deterministic, so the same key wrapped twice gives
+  the same ciphertext, and it is malleable. The public key module puts the key in a PKCS #1
+  v1.5 block with at least 8 random bytes that is checked on decryption, so wrapping the same
+  key twice gives different ciphertexts (tested) and a modified ciphertext is rejected. This
+  framing is open to Bleichenbacher's padding-oracle attack if an attacker can learn whether
+  many chosen ciphertexts unwrap, so the network layer must not reveal unwrap failures
+  (see the public key module guide, `docs/modules/public-key.md`). OAEP framing would
+  remove that risk.
 - **Only usable keys.** Before wrapping, the recipient's key is checked: a revoked, rotated
   or expired key is refused (`KeyUnusableError`), so a session key is never sent to a key
   that has been withdrawn.
@@ -75,7 +79,7 @@ A public key is shared as a **key bundle**, a small JSON document:
   "created": "2026-12-11T10:00:00+00:00",
   "expires": null,
   "signer_id": "9fc8cd84...",
-  "signature": "<base64 RSA-PSS signature>"
+  "signature": "<base64 RSA signature>"
 }
 ```
 
@@ -88,15 +92,16 @@ A public key is shared as a **key bundle**, a small JSON document:
 3. **Signer.** For a self-signed bundle the signer is the key itself. For a bundle signed by
    someone else (for example the server), the caller supplies the signer's public key and
    its fingerprint must match `signer_id`.
-4. **Signature.** The RSA-PSS signature must verify over all other fields. Changing the
+4. **Signature.** The RSA signature must verify over all other fields. Changing the
    owner, the expiry, the creation time or the key itself breaks it.
 5. **Fingerprint (optional but recommended).** The key ID must match a fingerprint the user
    obtained another way.
 6. **Expiry.** An expired bundle is refused.
 
-**Why sign at all, and why PSS.** A signature proves the bundle was made by whoever holds
-the signing private key and has not been modified since. RSA-PSS is used instead of PKCS#1
-v1.5 signatures because it is randomised and has a security proof. The signed data is
+**Why sign at all.** A signature proves the bundle was made by whoever holds the signing
+private key and has not been modified since. The public key module signs a SHA-256 hash of
+the data inside a fixed PKCS #1 v1.5 block, and verification rebuilds the expected block and
+compares it whole, so a changed byte anywhere is caught. The signed data is
 prefixed with a fixed context string (`securecomm-key-bundle:v1:`), so a signature on a
 bundle can never be reused as a signature on anything else.
 
@@ -145,10 +150,10 @@ which it may be used. The shorter a key's life, the less data is exposed if it l
 
 | Threat | Protection |
 | --- | --- |
-| Eavesdropper captures the session key in transit | It is sent only RSA-OAEP wrapped; only the recipient's private key can unwrap it. |
+| Eavesdropper captures the session key in transit | It is sent only RSA wrapped; only the recipient's private key can unwrap it. |
 | Man in the middle swaps a public key | The bundle signature breaks; fixing the ID too still breaks the signature (tested). |
 | Attacker sends their own valid self-signed key as "alice" | Caught by the fingerprint comparison or by requiring the server's signature (tested). |
-| Bundle edited (owner, expiry, timestamps) | RSA-PSS signature check fails. |
+| Bundle edited (owner, expiry, timestamps) | RSA signature check fails. |
 | `key_id` not matching the enclosed key | Rejected before the signature is checked. |
 | Private key accidentally put in a bundle | Rejected. |
 | Using a lost or compromised key | Revocation is permanent and enforced before wrapping, signing and exporting. |
@@ -159,7 +164,7 @@ which it may be used. The shorter a key's life, the less data is exposed if it l
 **Known limits.** Revocation is local: a revoked key is only refused by keystores that know
 about the revocation, and there is no revocation list that is distributed automatically.
 Fingerprint checking relies on the users actually comparing the fingerprints. Rotation does
-not re-encrypt data that was protected with the old key. RSA-OAEP key wrapping alone does not
+not re-encrypt data that was protected with the old key. RSA key wrapping alone does not
 give forward secrecy: if a private key is later stolen, session keys wrapped with it in the
 past can be recovered. An ephemeral Diffie-Hellman exchange would fix this.
 
@@ -168,7 +173,7 @@ past can be recovered. An ephemeral Diffie-Hellman exchange would fix this.
 | File | Tests |
 | --- | --- |
 | `tests/unit/test_key_lifecycle.py` | 27 tests, all passing |
-| `tests/unit/test_key_distribution.py` | 46 tests: 25 run now; 21 need RSA operations from the public key module and are skipped until `rsa_cipher.py` is implemented, after which they run automatically |
+| `tests/unit/test_key_distribution.py` | 46 tests, all passing (21 of them use the public key module's RSA operations) |
 
 The main cases:
 
@@ -180,7 +185,7 @@ The main cases:
 | Rotate a key with a 30-day lifetime | New key also expires in 30 days |
 | Wrap a session key for Bob, unwrap with Bob's private key | Same 32-byte key |
 | Unwrap with the wrong private key | Fails |
-| Wrap the same key twice | Different ciphertexts (OAEP is randomised) |
+| Wrap the same key twice | Different ciphertexts (the RSA framing is randomised) |
 | Unwrap after the private key was rotated | Still works |
 | Wrap for a revoked or expired recipient | `KeyUnusableError` |
 | Self-signed bundle with the right fingerprint | Imported as an `rsa-public` key |
@@ -196,7 +201,7 @@ Run with `pytest tests/unit/test_key_lifecycle.py tests/unit/test_key_distributi
 ## References
 
 1. K. Moriarty et al., *RFC 8017: PKCS #1: RSA Cryptography Specifications Version 2.2*
-   (OAEP and PSS), IETF, 2016.
+   (PKCS #1 v1.5 encryption and signature framing, sections 7.2 and 9.2), IETF, 2016.
 2. NIST, *SP 800-57 Part 1 Rev. 5: Recommendation for Key Management* (cryptoperiods, key
    states), 2020.
 3. NIST, *SP 800-56B Rev. 2: Recommendation for Pair-Wise Key-Establishment Using Integer
