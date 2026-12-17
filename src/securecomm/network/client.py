@@ -4,17 +4,22 @@ client.py - the secure client.
 SecureClient wraps the whole flow so the rest of the code (or the demo, or
 the tests) just calls connect(), login(), chat(), upload(), download().
 
-Run (after python pki.py and starting server.py):  python client.py [username]
+Run (after `securecomm pki init` and `securecomm server`):  securecomm client [username]
 """
 import base64
+import binascii
 import socket
-import sys
-from getpass import getpass
 
-from storage import sha256_hex
-from handshake import Certificate, client_handshake, sign_challenge
+from securecomm.hashing.sha256 import verify_integrity
+from securecomm.network.handshake import Certificate, client_handshake, sign_challenge
 
-HOST, PORT = "127.0.0.1", 5000
+
+def _hash_matches(data: bytes, hex_digest) -> bool:
+    """Constant-time check (hashing module) that data has the SHA-256 the server reported."""
+    try:
+        return verify_integrity(data, bytes.fromhex(hex_digest))
+    except (TypeError, ValueError, binascii.Error):
+        return False
 
 
 class SecureClient:
@@ -55,14 +60,14 @@ class SecureClient:
         reply = self._request({"type": "upload", "filename": filename,
                                "data": base64.b64encode(data).decode()})
         # The server tells us the hash of what it stored; it must match ours.
-        return reply.get("sha256") == sha256_hex(data)
+        return _hash_matches(data, reply.get("sha256"))
 
     def download(self, filename: str) -> bytes:
         reply = self._request({"type": "download", "filename": filename})
         if reply["type"] != "file":
             raise RuntimeError(reply.get("reason"))
         data = base64.b64decode(reply["data"])
-        if sha256_hex(data) != reply["sha256"]:
+        if not _hash_matches(data, reply.get("sha256")):
             raise RuntimeError("hash mismatch - file corrupted")
         return data
 
@@ -73,31 +78,3 @@ class SecureClient:
         self.channel.send({"type": "quit"})
         self.channel.close()
 
-
-if __name__ == "__main__":
-    import pki
-    user = sys.argv[1] if len(sys.argv) > 1 else "alice"
-    private_key = pki.load_private_key(user, getpass(f"Passphrase for {user}'s key: "))
-    client = SecureClient(HOST, PORT, pki.load_ca_public_key(), pki.CA_NAME, pki.SERVER_NAME)
-    client.connect()
-    if not client.login(pki.load_certificate(user), private_key):
-        sys.exit("login failed")
-    print("logged in as", user)
-    print("commands: chat <text> | upload <path> | download <name> | list | quit")
-    while True:
-        cmd, _, arg = input("> ").partition(" ")
-        if cmd == "chat":
-            print(client.chat(arg))
-        elif cmd == "upload":
-            with open(arg, "rb") as f:
-                print("uploaded, hash verified:", client.upload(arg, f.read()))
-        elif cmd == "download":
-            data = client.download(arg)
-            with open("downloaded_" + arg, "wb") as f:
-                f.write(data)
-            print(f"saved downloaded_{arg} ({len(data)} bytes, hash verified)")
-        elif cmd == "list":
-            print(client.list_files())
-        elif cmd == "quit":
-            client.close()
-            break

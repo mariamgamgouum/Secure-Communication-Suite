@@ -1,1 +1,1 @@
-"""Authentication module: password-based user authentication."""
+"""Authentication module: certificate-based user authentication (CA, certificates, challenge-response login)."""

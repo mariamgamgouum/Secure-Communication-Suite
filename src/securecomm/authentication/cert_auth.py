@@ -2,7 +2,12 @@
 implemented a small certificate authority (CA) to sign user certificates.
 to log in, a user sends their certificate, the server sends back a random challenge,
 and the user signs the challenge with their private key.
-server accepts the user only if the certificate is valid and signature matches the public key inside it. 
+server accepts the user only if the certificate is valid and signature matches the public key inside it.
+
+Keys come from the key management module and every signature (CA signatures on
+certificates and the user's signature on the challenge) is made and checked by
+the suite's own public key module, securecomm.public_key.rsa_cipher (RSA with
+PKCS #1 v1.5 signature framing over SHA-256).
 """
 
 
@@ -13,11 +18,12 @@ import secrets
 import time
 from dataclasses import asdict, dataclass
 
-from Crypto.Hash import SHA256
 from Crypto.PublicKey import RSA
-from Crypto.Signature import pss
 
-RSA_BITS = 2048
+from securecomm.config import RSA_KEY_SIZE
+from securecomm.key_management.keygen import generate_rsa_keypair
+from securecomm.public_key import rsa_cipher
+
 CHALLENGE_SIZE = 32  # bytes
 CHALLENGE_TTL = 60  # seconds a challenge stays valid
 AUTH_CONTEXT = b"securecomm-auth-v1:" 
@@ -28,24 +34,24 @@ class AuthenticationError(Exception):
 
 
 # keys and signatures
-def generate_keypair(bits: int = RSA_BITS) -> tuple[RSA.RsaKey, RSA.RsaKey]:
-    """Return (private_key_pem, public_key_pem) for a new RSA key pair."""
-    key = RSA.generate(bits)
-    return key.export_key(), key.publickey().export_key()
+def generate_keypair(bits: int = RSA_KEY_SIZE) -> tuple[bytes, bytes]:
+    """Return (private_key_pem, public_key_pem) for a new RSA key pair.
+
+    Uses the suite's key generator (key_management.keygen), so certificates
+    and the rest of the suite share one RSA key generation path.
+    """
+    return generate_rsa_keypair(bits)
 
 def sign(private_key_pem: bytes, data: bytes) -> bytes:
-    """Sign data with RSA-PSS over SHA-256."""
-    key = RSA.import_key(private_key_pem)
-    return pss.new(key).sign(SHA256.new(data))
+    """Sign data with the public key module (RSA, SHA-256)."""
+    return rsa_cipher.sign(private_key_pem, data)
 
 
 def verify_signature(public_key_pem: bytes, data: bytes, signature: bytes) -> bool:
-    """Return True if signature is a valid RSA-PSS signature of data."""
-    key = RSA.import_key(public_key_pem)
+    """Return True if signature is a valid signature of data for public_key_pem."""
     try:
-        pss.new(key).verify(SHA256.new(data), signature)
-        return True
-    except (ValueError, TypeError):
+        return rsa_cipher.verify(public_key_pem, data, signature)
+    except (ValueError, TypeError):  # unusable key (InvalidKeyError) or wrong types
         return False
 
  
@@ -95,7 +101,7 @@ class CertificateAuthority:
         if private_key_pem is None:
             private_key_pem, _ = generate_keypair()
         self._private_key_pem = private_key_pem
-        self.public_key_pem = RSA.import_key(private_key_pem).publickey().export_key()
+        self.public_key_pem = rsa_cipher.public_key_from_private(private_key_pem)
         self.revoked: set[str] = set()
 
 
