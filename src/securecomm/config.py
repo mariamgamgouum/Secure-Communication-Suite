@@ -7,7 +7,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 KEYS_DIR = DATA_DIR / "keys"
 
 AES_KEY_SIZE = 32  # bytes (AES-256)
-GCM_NONCE_SIZE = 16  # bytes
+GCM_NONCE_SIZE = 12  # bytes (96 bits, recommended by NIST SP 800-38D)
 GCM_TAG_SIZE = 16  # bytes
 RSA_KEY_SIZE = 2048  # bits
 

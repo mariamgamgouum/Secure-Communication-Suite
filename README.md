@@ -8,9 +8,9 @@ asymmetric encryption, hashing, key management and authentication to protect dat
 | Spec module | Package | Planned approach |
 | --- | --- | --- |
 | Block Cipher | `securecomm.block_cipher` | AES-GCM (`pycryptodome`) |
-| Public Key Cryptosystem | `securecomm.public_key` | RSA-OAEP for key exchange, RSA-PSS signatures |
+| Public Key Cryptosystem | `securecomm.public_key` | Textbook RSA written by hand (Miller-Rabin primes, CRT) with PKCS #1 v1.5 framing, for key exchange and signatures ([guide](docs/modules/public-key.md)) |
 | Hashing | `securecomm.hashing` | SHA-256 digests and integrity checks |
-| Key Management | `securecomm.key_management` | Key generation, protected storage under `data/keys/`, distribution |
+| Key Management | `securecomm.key_management` | AES/RSA key generation, scrypt + AES-GCM encrypted keystore under `data/keys/`, distribution ([guide](docs/modules/key-management.md)) |
 | Authentication | `securecomm.authentication` | Password-based login with Argon2 hashing |
 | Internet Services Security | `securecomm.network` | Secure channel over TCP that ties the modules together |
 
@@ -23,6 +23,7 @@ src/securecomm/      application package (one subpackage per spec module)
 tests/unit/          unit tests per module
 tests/integration/   end-to-end tests across modules (Phase 4)
 tests/security/      negative tests: tampering, wrong keys, bad passwords
+docs/modules/        developer guides per module
 docs/report/         phase deliverables and the final report
 scripts/             helper scripts (demos, key generation)
 data/keys/           local key storage, git-ignored
