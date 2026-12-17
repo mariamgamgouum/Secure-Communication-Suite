@@ -247,11 +247,8 @@ raises `NotImplementedError`. The public key module is now implemented, so all o
 
 ## Open points for the team
 
-- RSA key generation exists twice: `keygen.generate_rsa_keypair` (pycryptodome) and the hand-written
-  `public_key.rsa_cipher.generate_keypair`. Both write the same PEM formats, so keys from either work
-  everywhere. `keygen` (and so `rotate_key`) could call `rsa_cipher.generate_keypair` instead.
-- `config.py` sets `GCM_NONCE_SIZE = 16`; the keystore uses 12 bytes, the size NIST SP 800-38D
-  recommends for GCM. The block cipher module may want to use 12 as well.
+- `public_key/rsa_cipher.py` still has its own `generate_keypair` stub. It should call
+  `key_management.keygen.generate_rsa_keypair` (or be removed) so RSA key generation exists once.
 
 ## Running the tests
 
