@@ -113,9 +113,13 @@ class SecureServer:
         return self.port
 
     def serve_forever(self):
+        # Wake up once a second so Ctrl+C works (a blocking accept() ignores it on Windows).
+        self.sock.settimeout(1.0)
         while True:
             try:
                 conn, addr = self.sock.accept()
+            except socket.timeout:
+                continue
             except OSError:            # socket closed by stop()
                 break
             threading.Thread(target=self.handle_client, args=(conn, addr), daemon=True).start()
