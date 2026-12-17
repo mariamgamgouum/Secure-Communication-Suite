@@ -20,9 +20,9 @@ import socket
 import threading
 from getpass import getpass
 
-from channel import SecurityError
-from storage import SecureStorage, sha256_hex
-from handshake import Authenticator, AuthenticationError, server_handshake
+from securecomm.network.channel import SecurityError
+from securecomm.network.storage import SecureStorage, sha256_hex
+from securecomm.network.handshake import Authenticator, AuthenticationError, server_handshake
 
 HOST, PORT = "127.0.0.1", 5000
 
@@ -128,7 +128,7 @@ class SecureServer:
 
 
 if __name__ == "__main__":
-    import pki
+    from securecomm.network import pki
     passphrase = getpass("Server key passphrase: ")
     storage = SecureStorage("server_files", password=getpass("Storage password: "))
     authenticator = Authenticator(pki.load_ca_public_key(), pki.CA_NAME)

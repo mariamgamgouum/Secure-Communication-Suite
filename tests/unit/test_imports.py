@@ -11,7 +11,10 @@ MODULES = [
     "securecomm.hashing.sha256",
     "securecomm.key_management.key_store",
     "securecomm.authentication.cert_auth",
-    "securecomm.network.secure_channel",
+    "securecomm.network.channel",
+    "securecomm.network.handshake",
+    "securecomm.network.server",
+    "securecomm.network.client",
 ]
 
 

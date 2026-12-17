@@ -29,7 +29,7 @@ Person 1's handshake.
 import json
 from Crypto.Cipher import AES
 
-from framing import send_frame, recv_frame
+from securecomm.network.framing import send_frame, recv_frame
 
 TAG_SIZE = 16
 SEQ_SIZE = 8

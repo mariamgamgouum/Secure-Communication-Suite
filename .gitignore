@@ -29,7 +29,3 @@ data/*
 !data/keys/
 data/keys/*
 !data/keys/.gitkeep
-
-# ISS demo: generated certificates/keys and the server's encrypted files
-iss/pki/
-iss/server_files/

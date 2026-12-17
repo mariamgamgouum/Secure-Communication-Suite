@@ -13,12 +13,12 @@ import unittest
 
 from Crypto.Random import get_random_bytes
 
-from framing import send_frame, recv_frame
-from channel import SecureChannel, TamperError, ReplayError
-from storage import SecureStorage
-from server import SecureServer
-from client import SecureClient
-from handshake import (Authenticator, CertificateAuthority, HandshakeError, client_handshake,
+from securecomm.network.framing import send_frame, recv_frame
+from securecomm.network.channel import SecureChannel, TamperError, ReplayError
+from securecomm.network.storage import SecureStorage
+from securecomm.network.server import SecureServer
+from securecomm.network.client import SecureClient
+from securecomm.network.handshake import (Authenticator, CertificateAuthority, HandshakeError, client_handshake,
                        generate_keypair, make_key_exchange, server_handshake)
 
 

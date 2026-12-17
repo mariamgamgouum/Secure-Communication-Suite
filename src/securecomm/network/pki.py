@@ -15,9 +15,10 @@ from pathlib import Path
 
 from Crypto.PublicKey import RSA
 
-from handshake import Certificate, CertificateAuthority, generate_keypair
+from securecomm.config import DATA_DIR
+from securecomm.network.handshake import Certificate, CertificateAuthority, generate_keypair
 
-PKI_DIR = Path(__file__).resolve().parent / "pki"
+PKI_DIR = DATA_DIR / "pki"
 CA_NAME = "SecureComm CA"
 SERVER_NAME = "server"
 

@@ -36,23 +36,16 @@ certificate, random values and an RSA-encrypted secret).
 """
 import json
 import secrets
-import sys
-from pathlib import Path
 
 from Crypto.Cipher import PKCS1_OAEP
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
 from Crypto.PublicKey import RSA
 
-from channel import SecureChannel, SecurityError
-from framing import send_frame, recv_frame
+from securecomm.network.channel import SecureChannel, SecurityError
+from securecomm.network.framing import send_frame, recv_frame
 
-try:
-    from securecomm.authentication import cert_auth
-except ImportError:
-    # Running from the iss/ folder without `pip install -e .`: use the repo's src/ folder.
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-    from securecomm.authentication import cert_auth
+from securecomm.authentication import cert_auth
 
 # Person 1's API, re-exported so server.py and client.py import from one place.
 Certificate = cert_auth.Certificate

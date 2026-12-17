@@ -11,8 +11,8 @@ import socket
 import sys
 from getpass import getpass
 
-from storage import sha256_hex
-from handshake import Certificate, client_handshake, sign_challenge
+from securecomm.network.storage import sha256_hex
+from securecomm.network.handshake import Certificate, client_handshake, sign_challenge
 
 HOST, PORT = "127.0.0.1", 5000
 
@@ -75,7 +75,7 @@ class SecureClient:
 
 
 if __name__ == "__main__":
-    import pki
+    from securecomm.network import pki
     user = sys.argv[1] if len(sys.argv) > 1 else "alice"
     private_key = pki.load_private_key(user, getpass(f"Passphrase for {user}'s key: "))
     client = SecureClient(HOST, PORT, pki.load_ca_public_key(), pki.CA_NAME, pki.SERVER_NAME)
