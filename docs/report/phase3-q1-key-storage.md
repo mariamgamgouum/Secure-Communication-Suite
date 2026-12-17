@@ -9,13 +9,14 @@ distribution section.
 | Function | Purpose |
 | --- | --- |
 | `generate_aes_key(bits=256)` | Random 128, 192 or 256-bit AES key. |
-| `generate_rsa_keypair(bits=2048)` | RSA key pair as `(private PEM, public PEM)`; refuses sizes under 2048 bits. |
+| `generate_rsa_keypair(bits=2048)` | RSA key pair as `(private PEM, public PEM)`; refuses sizes under 2048 bits or not a multiple of 256. |
 | `derive_key(password, salt=None)` | scrypt key derivation; returns `(key, salt)`. |
 | `KeyStore.create(password, path)` / `KeyStore.open(password, path)` | Create or unlock the encrypted keystore file `keystore.json`. |
 | `store_key(key, meta)`, `load_key(id)`, `list_keys()` | Save a key encrypted, decrypt it again, list key metadata. |
 | `get_meta(id)`, `update_meta(id, ...)` | Read or change a key's status, expiry and label (used by the lifecycle functions). |
 
-All code uses `pycryptodome`; no cryptographic primitive is written by hand.
+AES and scrypt come from `pycryptodome`. RSA key generation is delegated to the suite's own
+public key module (`public_key.rsa_cipher`), so the suite has a single RSA key generator.
 
 ## 2. Key generation
 
@@ -25,9 +26,10 @@ used: it is a Mersenne Twister whose future output can be predicted after observ
 outputs, so keys made from it could be reconstructed. The default size is 256 bits, which
 also keeps a 128-bit security margin against Grover's algorithm on a future quantum computer.
 
-**Asymmetric keys.** `generate_rsa_keypair` calls `Crypto.PublicKey.RSA.generate`, which
-picks two random primes using the same secure generator and probabilistic primality tests,
-with public exponent e = 65537. The minimum size is 2048 bits, which NIST SP 800-57 rates at
+**Asymmetric keys.** `generate_rsa_keypair` calls the public key module's
+`rsa_cipher.generate_keypair`, which picks two random primes from the operating system's
+secure generator (Python's `secrets`), tests them with 40 rounds of Miller-Rabin, and uses
+public exponent e = 65537. The minimum size is 2048 bits, which NIST SP 800-57 rates at
 about 112 bits of security and acceptable until 2030. The private key is exported as PKCS#8
 PEM and the public key as a SubjectPublicKeyInfo PEM, the standard formats other tools read.
 

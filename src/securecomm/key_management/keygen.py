@@ -1,11 +1,12 @@
 """Key generation and password-based key derivation."""
 
 from Crypto.Protocol.KDF import scrypt
-from Crypto.PublicKey import RSA
 from Crypto.Random import get_random_bytes
 
+from securecomm.config import RSA_KEY_SIZE
+from securecomm.public_key import rsa_cipher
+
 AES_KEY_BITS = (128, 192, 256)
-MIN_RSA_BITS = 2048
 
 SCRYPT_N = 2**17
 """scrypt CPU/memory cost (about 128 MiB and 0.3 s per derivation). OWASP's recommended minimum."""
@@ -26,19 +27,16 @@ def generate_aes_key(bits: int = 256) -> bytes:
     return get_random_bytes(bits // 8)
 
 
-def generate_rsa_keypair(bits: int = 2048) -> tuple[bytes, bytes]:
+def generate_rsa_keypair(bits: int = RSA_KEY_SIZE) -> tuple[bytes, bytes]:
     """Return (private_key_pem, public_key_pem) for a new RSA key pair.
 
-    The private key is exported as PKCS#8 and the public key as
-    SubjectPublicKeyInfo, both PEM. Sizes below 2048 bits are refused
-    (NIST SP 800-57 minimum).
+    The key comes from the suite's own RSA implementation,
+    public_key.rsa_cipher.generate_keypair, so RSA key generation exists in
+    one place. The private key is PKCS#8 and the public key
+    SubjectPublicKeyInfo, both PEM. bits must be at least 2048 (NIST SP
+    800-57 minimum) and a multiple of 256; otherwise ValueError.
     """
-    if bits < MIN_RSA_BITS:
-        raise ValueError(f"RSA keys must be at least {MIN_RSA_BITS} bits, got {bits}")
-    private_key = RSA.generate(bits)
-    private_pem = private_key.export_key(format="PEM", pkcs=8)
-    public_pem = private_key.public_key().export_key(format="PEM")
-    return private_pem, public_pem
+    return rsa_cipher.generate_keypair(bits)
 
 
 def derive_key(

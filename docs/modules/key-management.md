@@ -36,10 +36,14 @@ same_key, _ = derive_key("password", salt)      # same password + salt -> same k
 | Function | Returns | Raises `ValueError` when |
 | --- | --- | --- |
 | `generate_aes_key(bits=256)` | `bytes` (16 / 24 / 32) | `bits` is not 128, 192 or 256 |
-| `generate_rsa_keypair(bits=2048)` | `(private_pem, public_pem)` | `bits < 2048` |
+| `generate_rsa_keypair(bits=2048)` | `(private_pem, public_pem)` | `bits < 2048` or not a multiple of 256 |
 | `derive_key(password, salt=None, *, n=2**17)` | `(key, salt)`, 32-byte key | empty password, salt under 16 bytes, `n` below 2^14 or not a power of two |
 
-Randomness always comes from `Crypto.Random.get_random_bytes`. scrypt runs with
+`generate_rsa_keypair` is a thin wrapper around the public key module's hand-written
+`rsa_cipher.generate_keypair`, so RSA key generation exists in one place
+(`authentication.cert_auth.generate_keypair` calls it too).
+
+AES keys and salts come from `Crypto.Random.get_random_bytes`. scrypt runs with
 N = 2^17, r = 8, p = 1 (about 0.3 s and 128 MiB per call).
 
 ## Keystore (`key_store.py`)
@@ -244,11 +248,6 @@ raises `NotImplementedError`. The public key module is now implemented, so all o
 - Python cannot reliably wipe the master key from memory while the keystore is open.
 - Two `KeyStore` objects open on the same file will overwrite each other's changes; open the
   keystore once per process.
-
-## Open points for the team
-
-- `public_key/rsa_cipher.py` still has its own `generate_keypair` stub. It should call
-  `key_management.keygen.generate_rsa_keypair` (or be removed) so RSA key generation exists once.
 
 ## Running the tests
 

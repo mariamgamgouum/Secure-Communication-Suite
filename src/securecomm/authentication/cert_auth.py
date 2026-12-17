@@ -17,7 +17,9 @@ from Crypto.Hash import SHA256
 from Crypto.PublicKey import RSA
 from Crypto.Signature import pss
 
-RSA_BITS = 2048
+from securecomm.config import RSA_KEY_SIZE
+from securecomm.key_management.keygen import generate_rsa_keypair
+
 CHALLENGE_SIZE = 32  # bytes
 CHALLENGE_TTL = 60  # seconds a challenge stays valid
 AUTH_CONTEXT = b"securecomm-auth-v1:" 
@@ -28,10 +30,13 @@ class AuthenticationError(Exception):
 
 
 # keys and signatures
-def generate_keypair(bits: int = RSA_BITS) -> tuple[RSA.RsaKey, RSA.RsaKey]:
-    """Return (private_key_pem, public_key_pem) for a new RSA key pair."""
-    key = RSA.generate(bits)
-    return key.export_key(), key.publickey().export_key()
+def generate_keypair(bits: int = RSA_KEY_SIZE) -> tuple[bytes, bytes]:
+    """Return (private_key_pem, public_key_pem) for a new RSA key pair.
+
+    Uses the suite's key generator (key_management.keygen), so certificates
+    and the rest of the suite share one RSA key generation path.
+    """
+    return generate_rsa_keypair(bits)
 
 def sign(private_key_pem: bytes, data: bytes) -> bytes:
     """Sign data with RSA-PSS over SHA-256."""
